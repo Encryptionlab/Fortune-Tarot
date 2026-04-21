@@ -1,18 +1,38 @@
 ﻿import type {
+  AgentChatMessage,
+  AgentChatResponse,
   AgentConfigForm,
   AuthMe,
   AuthSession,
   DrawnCard,
-  PaymentVerificationResult,
   ProofAnchorResponse,
   ProofConfirmResponse,
+  ProofDetailResponse,
   ProofPrepareResponse,
   ProofVerifyResponse,
-  PublicAgentConfig,
-  TokenConfig
+  PublicAgentConfig
 } from "../types/tarot";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3001";
+
+export class ApiError extends Error {
+  code?: string;
+  status?: number;
+
+  constructor(message: string, options?: { code?: string; status?: number }) {
+    super(message);
+    this.code = options?.code;
+    this.status = options?.status;
+  }
+}
+
+async function parseError(response: Response, fallbackMessage: string): Promise<never> {
+  const payload = await response.json().catch(() => ({} as { message?: string; code?: string }));
+  throw new ApiError(payload.message ?? fallbackMessage, {
+    code: payload.code,
+    status: response.status
+  });
+}
 
 function buildAuthHeaders(token?: string): Record<string, string> {
   if (!token) {
@@ -22,14 +42,6 @@ function buildAuthHeaders(token?: string): Record<string, string> {
   return {
     Authorization: `Bearer ${token}`
   };
-}
-
-export async function fetchTokens(): Promise<TokenConfig[]> {
-  const response = await fetch(`${API_BASE_URL}/tokens`);
-  if (!response.ok) {
-    throw new Error("获取代币配置失败");
-  }
-  return response.json();
 }
 
 export async function createAuthChallenge(address: string): Promise<{ message: string; expiresAt: number }> {
@@ -43,7 +55,7 @@ export async function createAuthChallenge(address: string): Promise<{ message: s
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.message ?? "发起登录挑战失败");
+    throw new ApiError((payload as { message?: string }).message ?? "发起登录挑战失败", { status: response.status });
   }
 
   return payload as { message: string; expiresAt: number };
@@ -60,7 +72,7 @@ export async function verifyAuth(address: string, signature: string): Promise<Au
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.message ?? "登录验证失败");
+    throw new ApiError((payload as { message?: string }).message ?? "登录验证失败", { status: response.status });
   }
 
   return payload as AuthSession;
@@ -73,7 +85,7 @@ export async function fetchCurrentUser(token: string): Promise<AuthMe> {
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.message ?? "获取登录状态失败");
+    throw new ApiError((payload as { message?: string }).message ?? "获取登录状态失败", { status: response.status });
   }
 
   return payload as AuthMe;
@@ -86,8 +98,7 @@ export async function logout(token: string): Promise<void> {
   });
 
   if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.message ?? "退出登录失败");
+    await parseError(response, "退出登录失败");
   }
 }
 
@@ -98,7 +109,7 @@ export async function fetchAgentConfig(token: string): Promise<PublicAgentConfig
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.message ?? "获取 Agent 配置失败");
+    throw new ApiError((payload as { message?: string }).message ?? "获取 Agent 配置失败", { status: response.status });
   }
 
   return payload as PublicAgentConfig;
@@ -116,7 +127,10 @@ export async function saveAgentConfig(token: string, config: AgentConfigForm): P
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.message ?? "保存 Agent 配置失败");
+    throw new ApiError((payload as { message?: string; code?: string }).message ?? "保存 Agent 配置失败", {
+      status: response.status,
+      code: (payload as { code?: string }).code
+    });
   }
 
   return payload as PublicAgentConfig;
@@ -134,10 +148,39 @@ export async function generateReading(cards: DrawnCard[], question: string | und
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.message ?? "AI 解读生成失败");
+    throw new ApiError((payload as { message?: string; code?: string }).message ?? "AI 解读生成失败", {
+      status: response.status,
+      code: (payload as { code?: string }).code
+    });
   }
 
   return payload.text as string;
+}
+
+
+export async function chatBeforeDraw(
+  token: string,
+  question: string,
+  history: AgentChatMessage[]
+): Promise<AgentChatResponse> {
+  const response = await fetch(`${API_BASE_URL}/generate-reading/chat`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...buildAuthHeaders(token)
+    },
+    body: JSON.stringify({ question, history })
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new ApiError((payload as { message?: string; code?: string }).message ?? "Agent 对话失败", {
+      status: response.status,
+      code: (payload as { code?: string }).code
+    });
+  }
+
+  return payload as AgentChatResponse;
 }
 
 export async function generateFallbackReading(cards: DrawnCard[], question?: string): Promise<string> {
@@ -151,31 +194,10 @@ export async function generateFallbackReading(cards: DrawnCard[], question?: str
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.message ?? "基础解读生成失败");
+    throw new ApiError((payload as { message?: string }).message ?? "基础解读生成失败", { status: response.status });
   }
 
   return payload.text as string;
-}
-
-export async function verifyPayment(params: {
-  txHash: string;
-  tokenAddress: string;
-  expectedAmount: string;
-}): Promise<PaymentVerificationResult> {
-  const response = await fetch(`${API_BASE_URL}/verify-payment`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(params)
-  });
-
-  const payload = await response.json();
-  if (!response.ok) {
-    throw new Error(payload.message ?? "支付验证失败");
-  }
-
-  return payload as PaymentVerificationResult;
 }
 
 export async function prepareReadingProof(
@@ -196,7 +218,7 @@ export async function prepareReadingProof(
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.message ?? "生成 proof 失败");
+    throw new ApiError((payload as { message?: string }).message ?? "生成 proof 失败", { status: response.status });
   }
 
   return payload as ProofPrepareResponse;
@@ -213,7 +235,7 @@ export async function confirmReadingProofSignature(proofId: string, signature: s
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.message ?? "提交 proof 签名失败");
+    throw new ApiError((payload as { message?: string }).message ?? "提交 proof 签名失败", { status: response.status });
   }
 
   return payload as ProofConfirmResponse;
@@ -230,7 +252,7 @@ export async function verifyReadingProof(proofId: string, text: string): Promise
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.message ?? "验证 proof 失败");
+    throw new ApiError((payload as { message?: string }).message ?? "验证 proof 失败", { status: response.status });
   }
 
   return payload as ProofVerifyResponse;
@@ -252,8 +274,22 @@ export async function anchorReadingProof(params: {
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.message ?? "登记链上存证失败");
+    throw new ApiError((payload as { message?: string }).message ?? "登记链上存证失败", { status: response.status });
   }
 
   return payload as ProofAnchorResponse;
 }
+
+export async function fetchProofDetail(proofId: string): Promise<ProofDetailResponse> {
+  const response = await fetch(`${API_BASE_URL}/proof/${proofId}`);
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new ApiError((payload as { message?: string }).message ?? "获取 proof 详情失败", { status: response.status });
+  }
+
+  return payload as ProofDetailResponse;
+}
+
+
+
+

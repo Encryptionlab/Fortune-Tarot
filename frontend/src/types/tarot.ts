@@ -12,25 +12,20 @@ export type DrawnCard = TarotCard & {
   reversed: boolean;
 };
 
-export type TokenConfig = {
-  symbol: string;
-  address: string;
-  decimals: number;
-  price: string;
-  chainId?: number;
-};
-
-export type PaymentVerificationResult = {
-  success: boolean;
-  message: string;
-};
-
 export type AgentConfigForm = {
-  provider: "openai-compatible";
+  provider: "openai-compatible" | "openai" | "openrouter-compatible" | "deepseek-compatible";
   model: string;
   apiKey: string;
   baseUrl?: string;
   customPrompt?: string;
+  customFramework?: string;
+  strategy?: {
+    tone?: "gentle" | "direct" | "mystic" | "practical";
+    depth?: "brief" | "balanced" | "deep";
+    proofPolicy?: "inherit" | "encourage" | "suppress";
+    temperature?: number;
+    maxTokens?: number;
+  };
 };
 
 export type PublicAgentConfig = {
@@ -38,6 +33,8 @@ export type PublicAgentConfig = {
   model: string;
   baseUrl?: string;
   customPrompt?: string;
+  customFramework?: string;
+  strategy?: AgentConfigForm["strategy"];
   configured: boolean;
   updatedAt?: number;
 };
@@ -101,6 +98,21 @@ export type ProofAnchorResponse = {
   anchoredAt: number;
 };
 
+export type ProofDetailResponse = {
+  proofId: string;
+  readingId?: string;
+  textHash: string;
+  walletAddress: string;
+  timestamp: number;
+  message: string;
+  status: ProofStatus;
+  signature?: string;
+  chainId?: number;
+  txHash?: string;
+  explorerUrl?: string;
+  anchoredAt?: number;
+};
+
 export type ReadingProofState = {
   proofId?: string;
   readingId?: string;
@@ -117,4 +129,26 @@ export type ReadingProofState = {
   txHash?: string;
   explorerUrl?: string;
   anchoredAt?: number;
+};
+
+export type FlowStage =
+  | "INIT"
+  | "AUTHENTICATED"
+  | "READING_GENERATED"
+  | "PROOF_PREPARED"
+  | "PROOF_SIGNED"
+  | "PROOF_VERIFIED"
+  | "PROOF_ANCHORED"
+  | "FAILED";
+
+export type AgentChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+};
+
+export type AgentChatResponse = {
+  reply: string;
+  readyToDraw: boolean;
+  summaryDraft: string;
+  suggestedNextPrompt?: string;
 };

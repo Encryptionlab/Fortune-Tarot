@@ -1,25 +1,28 @@
-﻿import type { AgentConfig, PublicAgentConfig } from "../types.js";
+import type { AgentConfig, PublicAgentConfig } from "../types.js";
+import {
+  clearAgentConfigByAddress,
+  getAgentConfigByAddress,
+  saveAgentConfigByAddress
+} from "./agentConfigStore.js";
 
-const agentConfigs = new Map<string, AgentConfig & { updatedAt: number }>();
-
-export function saveAgentConfig(sessionToken: string, config: AgentConfig) {
-  agentConfigs.set(sessionToken, {
-    ...config,
-    updatedAt: Date.now()
-  });
+export function saveAgentConfig(address: string, config: AgentConfig) {
+  saveAgentConfigByAddress(address, config);
 }
 
-export function getAgentConfig(sessionToken: string): (AgentConfig & { updatedAt: number }) | null {
-  return agentConfigs.get(sessionToken) ?? null;
+export function getAgentConfig(address: string): (AgentConfig & { updatedAt: number }) | null {
+  return getAgentConfigByAddress(address);
 }
 
-export function getPublicAgentConfig(sessionToken: string): PublicAgentConfig {
-  const config = getAgentConfig(sessionToken);
+export function getPublicAgentConfig(address: string): PublicAgentConfig {
+  const config = getAgentConfig(address);
 
   if (!config) {
     return {
       provider: "openai-compatible",
       model: "",
+      customPrompt: undefined,
+      customFramework: undefined,
+      strategy: undefined,
       configured: false
     };
   }
@@ -29,11 +32,13 @@ export function getPublicAgentConfig(sessionToken: string): PublicAgentConfig {
     model: config.model,
     baseUrl: config.baseUrl,
     customPrompt: config.customPrompt,
+    customFramework: config.customFramework,
+    strategy: config.strategy,
     configured: true,
     updatedAt: config.updatedAt
   };
 }
 
-export function clearAgentConfig(sessionToken: string) {
-  agentConfigs.delete(sessionToken);
+export function clearAgentConfig(address: string) {
+  clearAgentConfigByAddress(address);
 }

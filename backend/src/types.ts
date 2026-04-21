@@ -8,19 +8,42 @@
 
 export type AgentTemplateCard = Pick<ReadingCard, "name" | "position" | "reversed">;
 
+export type AgentProvider =
+  | "openai-compatible"
+  | "openai"
+  | "openrouter-compatible"
+  | "deepseek-compatible";
+
+export type AgentStrategy = {
+  tone?: "gentle" | "direct" | "mystic" | "practical";
+  depth?: "brief" | "balanced" | "deep";
+  proofPolicy?: "inherit" | "encourage" | "suppress";
+  temperature?: number;
+  maxTokens?: number;
+};
+
 export type AgentConfig = {
-  provider: "openai-compatible";
+  provider: AgentProvider;
   model: string;
   apiKey: string;
   baseUrl?: string;
   customPrompt?: string;
+  customFramework?: string;
+  strategy?: AgentStrategy;
+};
+
+export type AgentChatTurn = {
+  role: "user" | "assistant";
+  content: string;
 };
 
 export type PublicAgentConfig = {
-  provider: AgentConfig["provider"];
+  provider: AgentProvider;
   model: string;
   baseUrl?: string;
   customPrompt?: string;
+  customFramework?: string;
+  strategy?: AgentStrategy;
   configured: boolean;
   updatedAt?: number;
 };

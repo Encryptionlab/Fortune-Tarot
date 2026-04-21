@@ -11,13 +11,19 @@ import {
   removeSession,
   verifyAuthSignature
 } from "./services/auth.js";
-import { createAgentReading, createReading } from "./services/ai.js";
+import { createAgentChat, createAgentReading, createReading } from "./services/ai.js";
 import {
-  clearAgentConfig,
   getAgentConfig,
   getPublicAgentConfig,
   saveAgentConfig
 } from "./services/agentConfig.js";
+import { getErrorResponse, AppError } from "./services/errors.js";
+import {
+  assertSafeAgentBaseUrl,
+  assertSafeCustomFramework,
+  containsUnsafePromptChars
+} from "./services/agentSecurity.js";
+import { incrementMetric } from "./services/metrics.js";
 import { verifyErc20Payment } from "./services/paymentVerifier.js";
 import {
   attachProofAnchor,
@@ -40,6 +46,7 @@ function isRateLimited(clientKey: string) {
 
   if (recent.length >= limit) {
     aiRequestLog.set(clientKey, recent);
+    incrementMetric("agent_provider_rate_limited");
     return true;
   }
 
@@ -101,11 +108,13 @@ app.get("/app/config", (_request, response) => {
   response.json({
     hackathonMode: appConfig.hackathonMode,
     enablePayments: appConfig.enablePayments,
-    enableDefaultAiCall: appConfig.enableDefaultAiCall
+    enableDefaultAiCall: appConfig.enableDefaultAiCall,
+    enableAdvancedAgentConfig: appConfig.enableAdvancedAgentConfig
   });
 });
 
 app.get("/tokens", (_request, response) => {
+  // deprecated: payment flow is kept only for compatibility, not used by current product flow
   response.json(appConfig.enablePayments ? tokenConfigs : []);
 });
 
@@ -142,12 +151,12 @@ app.post("/auth/verify", (request, response) => {
 
 app.get("/auth/me", (request, response) => {
   try {
-    const { token, session } = requireSession(request);
+    const { session } = requireSession(request);
     response.json({
       authenticated: true,
       address: session.address,
       expiresAt: session.expiresAt,
-      agentConfig: getPublicAgentConfig(token)
+      agentConfig: getPublicAgentConfig(session.address)
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "未登录";
@@ -158,25 +167,109 @@ app.get("/auth/me", (request, response) => {
 app.post("/auth/logout", (request, response) => {
   const token = getBearerToken(request.headers.authorization);
   if (token) {
-    clearAgentConfig(token);
     removeSession(token);
   }
 
   response.json({ success: true });
 });
 
+const providerSchema = z.enum(["openai-compatible", "openai", "openrouter-compatible", "deepseek-compatible"], {
+  error: () => ({ message: "provider 不受支持" })
+});
+
+const strategySchema = z
+  .object({
+    tone: z.enum(["gentle", "direct", "mystic", "practical"]).optional(),
+    depth: z.enum(["brief", "balanced", "deep"]).optional(),
+    proofPolicy: z.enum(["inherit", "encourage", "suppress"]).optional(),
+    temperature: z.number().min(0, "temperature 不能小于 0").max(2, "temperature 不能大于 2").optional(),
+    maxTokens: z.number().int().min(256, "maxTokens 不能小于 256").max(4000, "maxTokens 不能大于 4000").optional()
+  })
+  .optional();
+
 const agentConfigSchema = z.object({
-  provider: z.literal("openai-compatible"),
+  provider: providerSchema,
   model: z.string().trim().min(1, "模型不能为空"),
   apiKey: z.string().trim().min(1, "API Key 不能为空"),
   baseUrl: z.string().trim().url("Base URL 格式不正确").optional().or(z.literal("")),
-  customPrompt: z.string().trim().max(1200, "自定义 Prompt 不能超过 1200 个字符").optional().or(z.literal(""))
+  customPrompt: z.string().trim().max(1200, "自定义 Prompt 不能超过 1200 个字符").optional().or(z.literal("")),
+  customFramework: z.string().trim().max(2000, "customFramework 不能超过 2000 个字符").optional().or(z.literal("")),
+  strategy: strategySchema
 });
+
+function getAgentConfigValidationError(error: unknown) {
+  if (!(error instanceof z.ZodError)) {
+    return null;
+  }
+
+  const issue = error.issues[0];
+  const path = issue?.path.join(".");
+
+  if (path === "provider") {
+    return new AppError("AGENT_CONFIG_INVALID_PROVIDER", issue.message || "provider 不受支持");
+  }
+
+  if (path === "strategy" || path?.startsWith("strategy.")) {
+    return new AppError("AGENT_CONFIG_INVALID_STRATEGY", issue.message || "strategy 配置不合法");
+  }
+
+  if (path === "baseUrl") {
+    return new AppError("AGENT_CONFIG_INVALID_URL", issue.message || "Base URL 格式不正确");
+  }
+
+  return null;
+}
+
+function buildAgentConfigToSave(payload: z.infer<typeof agentConfigSchema>) {
+  if (containsUnsafePromptChars(payload.customPrompt)) {
+    throw new AppError("AGENT_CONFIG_INVALID_STRATEGY", "customPrompt 包含不支持的控制字符");
+  }
+
+  assertSafeCustomFramework(payload.customFramework);
+
+  const hasAdvancedFields = Boolean(payload.customFramework) || payload.strategy != null;
+
+  if (!appConfig.enableAdvancedAgentConfig) {
+    if (hasAdvancedFields) {
+      throw new AppError("AGENT_CONFIG_ADVANCED_DISABLED", "高级配置暂时关闭，请使用基础配置");
+    }
+
+    if (payload.baseUrl) {
+      assertSafeAgentBaseUrl("openai-compatible", payload.baseUrl);
+    }
+
+    return {
+      provider: "openai-compatible" as const,
+      model: payload.model,
+      apiKey: payload.apiKey,
+      baseUrl: payload.baseUrl || undefined,
+      customPrompt: payload.customPrompt || undefined
+    };
+  }
+
+  if (payload.provider !== "openai" && !payload.baseUrl) {
+    throw new AppError("AGENT_CONFIG_INVALID_URL", "兼容型 provider 必须提供 Base URL");
+  }
+
+  if (payload.provider !== "openai" && payload.baseUrl) {
+    assertSafeAgentBaseUrl(payload.provider, payload.baseUrl);
+  }
+
+  return {
+    provider: payload.provider,
+    model: payload.model,
+    apiKey: payload.apiKey,
+    baseUrl: payload.provider === "openai" ? undefined : payload.baseUrl || undefined,
+    customPrompt: payload.customPrompt || undefined,
+    customFramework: payload.customFramework || undefined,
+    strategy: payload.strategy
+  };
+}
 
 app.get("/agent/config", (request, response) => {
   try {
-    const { token } = requireSession(request);
-    response.json(getPublicAgentConfig(token));
+    const { session } = requireSession(request);
+    response.json(getPublicAgentConfig(session.address));
   } catch (error) {
     const message = error instanceof Error ? error.message : "获取 Agent 配置失败";
     response.status(401).json({ message });
@@ -185,19 +278,14 @@ app.get("/agent/config", (request, response) => {
 
 app.post("/agent/config", (request, response) => {
   try {
-    const { token } = requireSession(request);
+    const { session } = requireSession(request);
     const payload = agentConfigSchema.parse(request.body);
-    saveAgentConfig(token, {
-      provider: payload.provider,
-      model: payload.model,
-      apiKey: payload.apiKey,
-      baseUrl: payload.baseUrl || undefined,
-      customPrompt: payload.customPrompt || undefined
-    });
-    response.json(getPublicAgentConfig(token));
+    saveAgentConfig(session.address, buildAgentConfigToSave(payload));
+    response.json(getPublicAgentConfig(session.address));
   } catch (error) {
-    const message = error instanceof Error ? error.message : "保存 Agent 配置失败";
-    response.status(400).json({ message });
+    const validationError = getAgentConfigValidationError(error);
+    const errorResponse = getErrorResponse(validationError ?? error, "保存 Agent 配置失败");
+    response.status(errorResponse.status).json(errorResponse.body);
   }
 });
 
@@ -214,17 +302,58 @@ const generateReadingSchema = z.object({
   cards: z.array(readingCardSchema).length(3)
 });
 
-app.post("/generate-reading", async (request, response) => {
+const chatTurnSchema = z.object({
+  role: z.enum(["user", "assistant"]),
+  content: z.string().trim().min(1, "对话内容不能为空").max(1200, "对话内容过长")
+});
+
+const generateChatSchema = z.object({
+  question: z.string().trim().min(1, "问题不能为空").max(1200, "问题过长"),
+  history: z.array(chatTurnSchema).max(12, "对话轮次过多").default([])
+});
+
+app.post("/generate-reading/chat", async (request, response) => {
   try {
-    const { token } = requireSession(request);
+    const { token, session } = requireSession(request);
     const clientKey = token;
     if (isRateLimited(clientKey)) {
-      response.status(429).json({ message: "AI 解读请求过于频繁，请稍后再试" });
+      response.status(429).json({
+        code: "AGENT_PROVIDER_RATE_LIMITED",
+        message: "AI 对话请求过于频繁，请稍后再试"
+      });
+      return;
+    }
+
+    const payload = generateChatSchema.parse(request.body);
+    const agentConfig = getAgentConfig(session.address);
+
+    if (!agentConfig) {
+      response.status(400).json({ message: "请先完成 Agent 配置后再开始对话" });
+      return;
+    }
+
+    const result = await createAgentChat(agentConfig, payload.question, payload.history);
+    response.json(result);
+  } catch (error) {
+    const errorResponse = getErrorResponse(error, "生成对话失败");
+    response.status(errorResponse.status).json(errorResponse.body);
+  }
+});
+
+app.post("/generate-reading", async (request, response) => {
+  try {
+    const { token, session } = requireSession(request);
+    const clientKey = token;
+    if (isRateLimited(clientKey)) {
+      response.status(429).json({
+        code: "AGENT_PROVIDER_RATE_LIMITED",
+        message: "AI 解读请求过于频繁，请稍后再试"
+      });
       return;
     }
 
     const payload = generateReadingSchema.parse(request.body);
-    const agentConfig = getAgentConfig(token);
+    const agentConfig = getAgentConfig(session.address);
 
     if (!agentConfig) {
       response.status(400).json({ message: "请先完成 Agent 配置后再开始占卜" });
@@ -234,8 +363,8 @@ app.post("/generate-reading", async (request, response) => {
     const text = await createAgentReading(agentConfig, payload.cards, payload.question);
     response.json({ text });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "生成解读失败";
-    response.status(400).json({ message });
+    const errorResponse = getErrorResponse(error, "生成解读失败");
+    response.status(errorResponse.status).json(errorResponse.body);
   }
 });
 
@@ -385,6 +514,7 @@ const verifySchema = z.object({
 });
 
 app.post("/verify-payment", async (request, response) => {
+  // deprecated: payment flow is kept only for compatibility, not used by current product flow
   if (!appConfig.enablePayments) {
     response.status(403).json({
       success: false,
