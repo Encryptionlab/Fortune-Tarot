@@ -360,7 +360,7 @@ export function useTarotAppActions(p: Params) {
       p.setSummaryDraft(result.summaryDraft || "");
       p.setReadyToDraw(result.readyToDraw);
       p.setSuggestedNextPrompt(result.suggestedNextPrompt || "");
-      p.setStatus(result.readyToDraw ? "问题已理清。你现在可以开始抽牌，也可以继续补充。" : "我还在帮你澄清问题。你可以继续聊，或直接选择跳过确认开始抽牌。");
+      p.setStatus(result.readyToDraw ? "问题已理清。你现在可以开始抽牌，也可以继续补充。" : "我还在帮你澄清问题。你可以继续聊。");
     } catch (error) {
       if (handleSessionExpired(error)) return;
       if (isRateLimitError(error)) {
@@ -386,7 +386,7 @@ export function useTarotAppActions(p: Params) {
       return;
     }
     if (!p.readyToDraw && !skipGate) {
-      p.setStatus("请先与 Agent 理清问题，或点击“直接抽牌（跳过确认）”。");
+      p.setStatus("请先与 Agent 理清问题。");
       return;
     }
     const drawnCards = drawThreeCards();

@@ -56,18 +56,16 @@ Each new document should include:
 
 ## 9) Standard Change Template / 标准修改建议模板
 - The canonical template for post product-shaping change requests is:
-  `docs/03-planning/change-request-feedback-template-V3.md`.
+  `docs/03-planning/change-request-feedback-template-V8.md`.
 - 产品成型后，修改建议统一使用：
-  `docs/03-planning/change-request-feedback-template-V3.md`。
+  `docs/03-planning/change-request-feedback-template-V8.md`。
 - New requirement collection should default to this template unless explicitly replaced by a newer version.
 - 后续需求收集默认使用该模板，除非明确发布更高版本替代。
-- Version naming must increment by one each round: `V3 -> V4 -> V5 ...`.
-- 版本命名按轮次递增：`V3 -> V4 -> V5 ...`，不得跳号或复用旧版本号。
+- Version naming must increment by one each round: `V8 -> V9 -> V10 ...`.
+- 版本命名按轮次递增：`V8 -> V9 -> V10 ...`，不得跳号或复用旧版本号。
 
 ## 10) Standard Issue Feedback Template / 标准问题反馈模板
-- The canonical issue feedback template for V7 persistence work is:
-  `docs/03-planning/v7-persistence-issue-feedback-checklist.md`.
-- V7 持久化改动的问题反馈标准模板为：
-  `docs/03-planning/v7-persistence-issue-feedback-checklist.md`。
-- Keep this file as a blank template; save each filled report as a dated copy.
-- 该文件保持空白模板；每次填写后的反馈应另存为带日期的新文件。
+- If an issue feedback template is phase-specific, keep it in active planning only during that phase.
+- 阶段性问题反馈模板仅在该阶段保留于主视图。
+- After phase close, move the template and filled reports to `docs/99-archive/` with an index entry.
+- 阶段结束后，模板与已填写反馈应迁入 `docs/99-archive/` 并补索引记录。

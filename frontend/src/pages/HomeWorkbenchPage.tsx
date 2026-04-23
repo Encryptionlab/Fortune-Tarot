@@ -92,11 +92,6 @@ export function HomeWorkbenchPage(props: HomeWorkbenchPageProps) {
           <button type="button" className="solid-btn" onClick={() => void onDraw(false)} disabled={isRateLimited || !canDrawNow}>
             {isRateLimited ? `请等待 ${retryCountdownSec}s` : "抽三张牌"}
           </button>
-          {!canDrawNow ? (
-            <button type="button" className="ghost-btn" onClick={() => void onDraw(true)} disabled={isRateLimited}>
-              直接抽牌（跳过确认）
-            </button>
-          ) : null}
           <button type="button" className="ghost-btn" onClick={onNavigateReading} disabled={!canEnterReading}>
             前往解读页
           </button>

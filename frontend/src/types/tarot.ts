@@ -152,3 +152,64 @@ export type AgentChatResponse = {
   summaryDraft: string;
   suggestedNextPrompt?: string;
 };
+
+export type TokenIntel = {
+  token: {
+    chainId: number;
+    address: string;
+    name: string;
+    symbol: string;
+    decimals: number;
+    totalSupply: string;
+    bscscanUrl: string;
+  };
+  market: {
+    hasDexData: boolean;
+    dexId?: string;
+    pairAddress?: string;
+    pairUrl?: string;
+    priceUsd?: string;
+    liquidityUsd?: number;
+    volume24hUsd?: number;
+    txns24h?: number;
+    marketCap?: number;
+    fdv?: number;
+  };
+  community: {
+    websites: string[];
+    socials: Array<{ type: string; url: string }>;
+    hasTwitter: boolean;
+    activitySignal: "low" | "medium" | "high";
+  };
+  riskFlags: string[];
+  warnings: string[];
+  fetchedAt: number;
+};
+
+export type TokenReadingResponse = {
+  text: string;
+  tokenSnapshot: TokenIntel;
+  cardSnapshot: DrawnCard[];
+};
+
+export type Web3ChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+  expandableIntel?: TokenIntel;
+};
+
+export type Web3ReadingContext = {
+  ca: string;
+  cards: DrawnCard[];
+  tokenIntel: TokenIntel;
+  resultText?: string;
+  error?: string;
+};
+
+export type AppRuntimeConfig = {
+  hackathonMode?: boolean;
+  enablePayments?: boolean;
+  enableDefaultAiCall?: boolean;
+  enableAdvancedAgentConfig?: boolean;
+  bscRpcConfigured?: boolean;
+};

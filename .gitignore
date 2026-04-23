@@ -6,3 +6,9 @@ dist/
 coverage/
 *.log
 tmp-*.mjs
+*.tsbuildinfo
+*.tmp
+backups/
+backend/data/
+frontend/dist/
+backend/dist/

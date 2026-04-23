@@ -11,7 +11,7 @@ import {
   removeSession,
   verifyAuthSignature
 } from "./services/auth.js";
-import { createAgentChat, createAgentReading, createReading } from "./services/ai.js";
+import { createAgentChat, createAgentReading, createReading, createTokenReading } from "./services/ai.js";
 import {
   getAgentConfig,
   getPublicAgentConfig,
@@ -32,6 +32,7 @@ import {
   prepareProof,
   verifyProof
 } from "./services/proof.js";
+import { collectTokenIntel } from "./services/tokenIntel.js";
 
 const app = express();
 const port = Number(process.env.PORT || "3001");
@@ -109,7 +110,8 @@ app.get("/app/config", (_request, response) => {
     hackathonMode: appConfig.hackathonMode,
     enablePayments: appConfig.enablePayments,
     enableDefaultAiCall: appConfig.enableDefaultAiCall,
-    enableAdvancedAgentConfig: appConfig.enableAdvancedAgentConfig
+    enableAdvancedAgentConfig: appConfig.enableAdvancedAgentConfig,
+    bscRpcConfigured: Boolean(appConfig.bscRpcUrl)
   });
 });
 
@@ -312,6 +314,15 @@ const generateChatSchema = z.object({
   history: z.array(chatTurnSchema).max(12, "对话轮次过多").default([])
 });
 
+const tokenIntelSchema = z.object({
+  ca: z.string().trim().regex(/^0x[a-fA-F0-9]{40}$/, "代币 CA 格式不正确")
+});
+
+const tokenReadingSchema = z.object({
+  ca: z.string().trim().regex(/^0x[a-fA-F0-9]{40}$/, "代币 CA 格式不正确"),
+  cards: z.array(readingCardSchema).length(3)
+});
+
 app.post("/generate-reading/chat", async (request, response) => {
   try {
     const { token, session } = requireSession(request);
@@ -364,6 +375,54 @@ app.post("/generate-reading", async (request, response) => {
     response.json({ text });
   } catch (error) {
     const errorResponse = getErrorResponse(error, "生成解读失败");
+    response.status(errorResponse.status).json(errorResponse.body);
+  }
+});
+
+app.post("/token/intel", async (request, response) => {
+  try {
+    requireSession(request);
+    const payload = tokenIntelSchema.parse(request.body);
+    const intel = await collectTokenIntel(payload.ca);
+    response.json(intel);
+  } catch (error) {
+    const errorResponse = getErrorResponse(error, "获取代币情报失败");
+    response.status(errorResponse.status).json(errorResponse.body);
+  }
+});
+
+app.post("/token/reading", async (request, response) => {
+  try {
+    const { token, session } = requireSession(request);
+    if (isRateLimited(token)) {
+      response.status(429).json({
+        code: "AGENT_PROVIDER_RATE_LIMITED",
+        message: "代币评价请求过于频繁，请稍后再试"
+      });
+      return;
+    }
+
+    const payload = tokenReadingSchema.parse(request.body);
+    const agentConfig = getAgentConfig(session.address);
+    if (!agentConfig) {
+      response.status(400).json({ code: "AGENT_CONFIG_REQUIRED", message: "请先完成 Agent 配置后再进行代币占卜" });
+      return;
+    }
+
+    const tokenIntel = await collectTokenIntel(payload.ca);
+    const text = await createTokenReading(agentConfig, {
+      ca: payload.ca,
+      cards: payload.cards,
+      tokenIntel
+    });
+
+    response.json({
+      text,
+      tokenSnapshot: tokenIntel,
+      cardSnapshot: payload.cards
+    });
+  } catch (error) {
+    const errorResponse = getErrorResponse(error, "生成代币评价失败");
     response.status(errorResponse.status).json(errorResponse.body);
   }
 });
@@ -536,4 +595,5 @@ app.post("/verify-payment", async (request, response) => {
 
 app.listen(port, () => {
   console.log(`Fortune Tarot API listening on http://localhost:${port}`);
+  console.log(`[fortune-tarot] bscRpcConfigured=${Boolean(appConfig.bscRpcUrl)}`);
 });

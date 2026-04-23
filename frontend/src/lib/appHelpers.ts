@@ -4,7 +4,7 @@ import type { Page } from "../types/app";
 
 export const SESSION_STORAGE_KEY = "fortune-tarot-session-token";
 export const WORKBENCH_WELCOME_MESSAGE =
-  "你好，我是你的专属 AI 占卜师。你可以先告诉我你此刻最想厘清的一个问题，我会帮你快速聚焦后再开始抽牌。";
+  "闭上眼睛深呼吸一下，然后慢慢睁开。\n你好，我是你的专属倾听师。这里的每一张牌都不会审判你，它们只是你内心回音的镜子。\n此刻，你是想聊聊最近困扰你的事，还是单纯想看看今天的‘能量提示’呢？";
 export const AGENT_LOADING_MESSAGE = "AI 正在思考...";
 export const CHAT_GUIDE_PREFIX = "提示：";
 export const CHAT_WALLET_GUIDE_MESSAGE = "提示：请先连接钱包，再继续占卜对话。连接后我会继续帮你梳理问题。";
@@ -81,6 +81,8 @@ export function resolvePath(pathname: string): Page {
   if (pathname === "/agent") return "agent";
   if (pathname === "/reading") return "reading";
   if (pathname === "/proof") return "proof";
+  if (pathname === "/web3") return "web3";
+  if (pathname === "/web3/reading") return "web3Reading";
   return "home";
 }
 

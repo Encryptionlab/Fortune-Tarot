@@ -1,7 +1,7 @@
 import type { FlowStage } from "./tarot";
 
-export type Page = "home" | "agent" | "reading" | "proof";
-export type AppPath = "/" | "/agent" | "/reading" | "/proof";
+export type Page = "home" | "agent" | "reading" | "proof" | "web3" | "web3Reading";
+export type AppPath = "/" | "/agent" | "/reading" | "/proof" | "/web3" | "/web3/reading";
 export type ProofSigningPhase = "idle" | "awaiting-signature" | "failed";
 export type AgentStepState = "pending" | "running" | "done" | "failed";
 export type ReadingStage = "pending" | "running" | "done" | "failed";

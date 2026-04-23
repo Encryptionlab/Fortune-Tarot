@@ -2,6 +2,7 @@
   AgentChatMessage,
   AgentChatResponse,
   AgentConfigForm,
+  AppRuntimeConfig,
   AuthMe,
   AuthSession,
   DrawnCard,
@@ -10,7 +11,9 @@
   ProofDetailResponse,
   ProofPrepareResponse,
   ProofVerifyResponse,
-  PublicAgentConfig
+  PublicAgentConfig,
+  TokenIntel,
+  TokenReadingResponse
 } from "../types/tarot";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3001";
@@ -89,6 +92,15 @@ export async function fetchCurrentUser(token: string): Promise<AuthMe> {
   }
 
   return payload as AuthMe;
+}
+
+export async function fetchAppConfig(): Promise<AppRuntimeConfig> {
+  const response = await fetch(`${API_BASE_URL}/app/config`);
+  if (!response.ok) {
+    await parseError(response, "获取应用配置失败");
+  }
+
+  return (await response.json()) as AppRuntimeConfig;
 }
 
 export async function logout(token: string): Promise<void> {
@@ -198,6 +210,40 @@ export async function generateFallbackReading(cards: DrawnCard[], question?: str
   }
 
   return payload.text as string;
+}
+
+export async function fetchTokenIntel(token: string, ca: string): Promise<TokenIntel> {
+  const response = await fetch(`${API_BASE_URL}/token/intel`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...buildAuthHeaders(token)
+    },
+    body: JSON.stringify({ ca })
+  });
+
+  if (!response.ok) {
+    await parseError(response, "获取代币情报失败");
+  }
+
+  return (await response.json()) as TokenIntel;
+}
+
+export async function generateTokenReading(token: string, ca: string, cards: DrawnCard[]): Promise<TokenReadingResponse> {
+  const response = await fetch(`${API_BASE_URL}/token/reading`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...buildAuthHeaders(token)
+    },
+    body: JSON.stringify({ ca, cards })
+  });
+
+  if (!response.ok) {
+    await parseError(response, "生成代币评价失败");
+  }
+
+  return (await response.json()) as TokenReadingResponse;
 }
 
 export async function prepareReadingProof(

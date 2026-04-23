@@ -14,17 +14,20 @@ This folder has been normalized. Use the paths below as the primary entry.
 - `00-rules/DOCS_RULES.md`
 
 ## Standard Change Request Template / 标准修改建议模板
-- `03-planning/change-request-feedback-template-V3.md` （产品成型后默认模板；后续按 V4/V5 递增）
+- `03-planning/change-request-feedback-template-V8.md` （当前默认模板；后续按 V9/V10 递增）
 
 ## Current Migration Note / 当前迁移说明
-- Legacy folders are kept only for compatibility and should be removed after confirmation.
-- 旧目录仅作兼容，确认后应删除。
-- Historical round docs are archived under `99-archive/`.
-- 历史轮次文档请见 `99-archive/`。
+- Active planning docs are reduced to current execution chain only.
+- 主视图规划文档仅保留当前执行链路。
+- Historical round docs are archived under `99-archive/` with index files.
+- 历史轮次文档已归档至 `99-archive/` 并附索引。
 - Runtime image assets are not stored in main docs anymore.
 - 前端运行时图片素材不再存放在 docs 主目录。
-- Historical images are archived under `99-archive/`.
-- 历史图片素材请见 `99-archive/`。
+- Historical images and retired branch docs are archived under `99-archive/`.
+- 历史图片及已下线分支文档请见 `99-archive/`。
+
+## Current Status / 当前状态总览
+- `02-engineering/current-state-overview.md`
 
 ## Quick Writing Template / 快速写作文档模板
 ```md

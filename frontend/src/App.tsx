@@ -5,10 +5,13 @@ import {
   chatBeforeDraw,
   confirmReadingProofSignature,
   createAuthChallenge,
+  fetchAppConfig,
   fetchProofDetail,
+  fetchTokenIntel,
   fetchCurrentUser,
   generateFallbackReading,
   generateReading,
+  generateTokenReading,
   logout,
   prepareReadingProof,
   saveAgentConfig,
@@ -17,7 +20,15 @@ import {
 } from "./lib/api";
 import { buildFreeReading, drawThreeCards } from "./lib/tarot";
 import { connectWallet, signMessage } from "./lib/wallet";
-import type { AgentChatMessage, AgentConfigForm, FlowStage } from "./types/tarot";
+import type {
+  AgentChatMessage,
+  AgentConfigForm,
+  AppRuntimeConfig,
+  FlowStage,
+  TokenIntel,
+  Web3ChatMessage,
+  Web3ReadingContext
+} from "./types/tarot";
 import type { AgentStepState, AppPath, Page, ProofSigningPhase, RecoveryHintContent } from "./types/app";
 import {
   AGENT_LOADING_MESSAGE,
@@ -47,11 +58,25 @@ import { LandingPage, HomeWorkbenchPage } from "./pages/HomeWorkbenchPage";
 import { AgentConfigPage } from "./pages/AgentConfigPage";
 import { ReadingPage } from "./pages/ReadingPage";
 import { ProofPage } from "./pages/ProofPage";
+import { Web3HomePage } from "./pages/Web3HomePage";
+import { Web3ReadingPage } from "./pages/Web3ReadingPage";
 
 function App() {
   const chatThreadRef = useRef<HTMLDivElement | null>(null);
+  const WEB3_READING_CONTEXT_KEY = "fortune-tarot-web3-reading-context";
 
   const [currentPage, setCurrentPage] = useState<Page>(() => resolvePath(window.location.pathname));
+  const [runtimeConfig, setRuntimeConfig] = useState<AppRuntimeConfig | null>(null);
+  const [web3ChatInput, setWeb3ChatInput] = useState("");
+  const [web3ChatHistory, setWeb3ChatHistory] = useState<Web3ChatMessage[]>([
+    { role: "assistant", content: "你好，今天怎么样？你感兴趣哪个代币呀，把 CA 给我，我帮你测一下。" }
+  ]);
+  const [web3ChatLoading, setWeb3ChatLoading] = useState(false);
+  const [web3IntelLoading, setWeb3IntelLoading] = useState(false);
+  const [web3ExpandedIntelIndex, setWeb3ExpandedIntelIndex] = useState<number | null>(null);
+  const [web3TokenCA, setWeb3TokenCA] = useState("");
+  const [web3TokenIntel, setWeb3TokenIntel] = useState<TokenIntel | null>(null);
+  const [web3ReadingContext, setWeb3ReadingContext] = useState<Web3ReadingContext | null>(null);
   const {
     status,
     setStatus,
@@ -149,7 +174,7 @@ function App() {
       return;
     }
     chatThreadRef.current.scrollTop = chatThreadRef.current.scrollHeight;
-  }, [chatHistory, chatLoading]);
+  }, [chatHistory, chatLoading, web3ChatHistory, web3ChatLoading]);
 
   useEffect(() => {
     if (currentPage === "home" && homeView === "workbench" && chatHistory.length === 0) {
@@ -166,6 +191,32 @@ function App() {
     }, 2800);
     return () => window.clearTimeout(timer);
   }, [toast.visible]);
+
+  useEffect(() => {
+    fetchAppConfig()
+      .then((cfg) => setRuntimeConfig(cfg))
+      .catch(() => {
+        // ignore config bootstrap error
+      });
+
+    try {
+      const raw = window.sessionStorage.getItem(WEB3_READING_CONTEXT_KEY);
+      if (raw) {
+        setWeb3ReadingContext(JSON.parse(raw) as Web3ReadingContext);
+      }
+    } catch {
+      // ignore bad cache
+    }
+  }, []);
+
+  useEffect(() => {
+    if (sessionToken) {
+      return;
+    }
+    setWeb3TokenCA("");
+    setWeb3TokenIntel(null);
+    updateWeb3ReadingContext(null);
+  }, [sessionToken]);
 
   useEffect(() => {
     const savedToken = window.localStorage.getItem(SESSION_STORAGE_KEY);
@@ -289,6 +340,143 @@ function App() {
     providerPresets
   });
 
+  const extractCa = (input: string) => {
+    const matched = input.match(/0x[a-fA-F0-9]{40}/);
+    return matched?.[0] || "";
+  };
+
+  const buildIntelSummary = (intel: TokenIntel) => {
+    const price = intel.market.priceUsd ? `$${intel.market.priceUsd}` : "暂无";
+    const liquidity = intel.market.liquidityUsd ? `${Math.round(intel.market.liquidityUsd).toLocaleString()} USD` : "暂无";
+    const txns = typeof intel.market.txns24h === "number" ? `${intel.market.txns24h}` : "暂无";
+    return `已收集 ${intel.token.symbol} 情报：价格 ${price}，流动性 ${liquidity}，24h交易笔数 ${txns}，社区活跃 ${intel.community.activitySignal}。`;
+  };
+
+  const updateWeb3ReadingContext = (context: Web3ReadingContext | null) => {
+    setWeb3ReadingContext(context);
+    if (!context) {
+      window.sessionStorage.removeItem(WEB3_READING_CONTEXT_KEY);
+      return;
+    }
+    window.sessionStorage.setItem(WEB3_READING_CONTEXT_KEY, JSON.stringify(context));
+  };
+
+  const onWeb3SubmitChat = async (event?: FormEvent<HTMLFormElement>) => {
+    event?.preventDefault();
+    const input = web3ChatInput.trim();
+    if (!input) {
+      return;
+    }
+
+    setWeb3ChatHistory((current) => [...current, { role: "user", content: input }]);
+    setWeb3ChatInput("");
+
+    if (!sessionToken) {
+      setWeb3ChatHistory((current) => [...current, { role: "assistant", content: "请先连接钱包。" }]);
+      return;
+    }
+
+    const ca = extractCa(input);
+    if (!ca) {
+      setWeb3ChatHistory((current) => [...current, { role: "assistant", content: "请直接发送代币 CA。" }]);
+      return;
+    }
+
+    setWeb3TokenCA(ca);
+    const loadingMessage = "AI 正在思考...";
+
+    try {
+      setWeb3IntelLoading(true);
+      setWeb3ChatLoading(true);
+      setWeb3ChatHistory((current) => [...current, { role: "assistant", content: loadingMessage }]);
+      const intel = await fetchTokenIntel(sessionToken, ca);
+      setWeb3TokenIntel(intel);
+      setWeb3ChatHistory((current) => {
+        const trimmed = current[current.length - 1]?.content === loadingMessage ? current.slice(0, -1) : current;
+        return [...trimmed, { role: "assistant", content: buildIntelSummary(intel), expandableIntel: intel }];
+      });
+    } catch (error) {
+      const message = mapApiErrorToUserMessage(error);
+      setWeb3ChatHistory((current) => {
+        const trimmed = current[current.length - 1]?.content === loadingMessage ? current.slice(0, -1) : current;
+        return [...trimmed, { role: "assistant", content: message }];
+      });
+      showErrorToast(message);
+    } finally {
+      setWeb3IntelLoading(false);
+      setWeb3ChatLoading(false);
+    }
+  };
+
+  const onWeb3DrawAndRead = () => {
+    if (!sessionToken) {
+      showErrorToast("请先连接钱包。");
+      return;
+    }
+    if (!web3TokenIntel) {
+      showErrorToast("请先发送代币 CA 并完成情报收集。");
+      return;
+    }
+    if (!agentConfig?.configured) {
+      showErrorToast("请先在配置页完成 Agent 配置。");
+      navigate("/agent");
+      return;
+    }
+
+    const cards = drawThreeCards();
+    updateWeb3ReadingContext({
+      ca: web3TokenCA,
+      cards,
+      tokenIntel: web3TokenIntel,
+      error: undefined,
+      resultText: undefined
+    });
+    navigate("/web3/reading");
+  };
+
+  const onWeb3GenerateReading = async (context: Web3ReadingContext, configured: boolean) => {
+    if (!sessionToken) {
+      throw new Error("请先登录钱包。");
+    }
+    if (!configured) {
+      throw new Error("请先完成 Agent 配置。");
+    }
+
+    const result = await generateTokenReading(sessionToken, context.ca, context.cards);
+    const next: Web3ReadingContext = {
+      ...context,
+      tokenIntel: result.tokenSnapshot,
+      resultText: result.text,
+      error: undefined
+    };
+    updateWeb3ReadingContext(next);
+    return next;
+  };
+
+  useEffect(() => {
+    if (
+      currentPage !== "reading" ||
+      !canTriggerFormalReading ||
+      hasTriggeredFormalReading ||
+      generating ||
+      aiReading ||
+      readingStage !== "pending"
+    ) {
+      return;
+    }
+
+    setHasTriggeredFormalReading(true);
+    void generateFormalReading();
+  }, [
+    currentPage,
+    canTriggerFormalReading,
+    hasTriggeredFormalReading,
+    generating,
+    aiReading,
+    readingStage,
+    generateFormalReading
+  ]);
+
   const shortAddress = walletAddress ? `${walletAddress.slice(0, 6)}...${walletAddress.slice(-4)}` : "";
   const shortHash = (value?: string) => (value ? `${value.slice(0, 12)}...${value.slice(-8)}` : "-");
   const canAnchor = flowStage === "PROOF_SIGNED" || flowStage === "PROOF_VERIFIED";
@@ -372,6 +560,9 @@ function App() {
           Fortune Tarot
         </button>
         <div className="top-actions">
+          <button type="button" className="web3-entry" onClick={() => navigate("/web3")}>
+            web3
+          </button>
           {walletAddress ? (
             <button type="button" className="user-entry" onClick={() => navigate("/agent")}>
               <span>{shortAddress}</span>
@@ -481,6 +672,37 @@ function App() {
           isRateLimited={isRateLimited}
           retryCountdownSec={retryCountdownSec}
           canAnchor={canAnchor}
+        />
+      ) : null}
+
+      {currentPage === "web3" ? (
+        <Web3HomePage
+          chatThreadRef={chatThreadRef}
+          chatHistory={web3ChatHistory}
+          expandedIntelIndex={web3ExpandedIntelIndex}
+          onToggleIntelDetail={(index) => setWeb3ExpandedIntelIndex((current) => (current === index ? null : index))}
+          chatInput={web3ChatInput}
+          onSetChatInput={setWeb3ChatInput}
+          onSubmitChat={onWeb3SubmitChat}
+          chatLoading={web3ChatLoading}
+          intelLoading={web3IntelLoading}
+          sessionToken={sessionToken}
+          canDrawByIntel={Boolean(web3TokenIntel)}
+          agentConfigured={Boolean(agentConfig?.configured)}
+          bscRpcConfigured={runtimeConfig?.bscRpcConfigured ?? true}
+          onGoSettings={() => navigate("/agent")}
+          onDrawAndRead={onWeb3DrawAndRead}
+        />
+      ) : null}
+
+      {currentPage === "web3Reading" ? (
+        <Web3ReadingPage
+          sessionToken={sessionToken}
+          agentConfigured={Boolean(agentConfig?.configured)}
+          readingContext={web3ReadingContext}
+          onGenerateReading={onWeb3GenerateReading}
+          onGoHome={() => navigate("/web3")}
+          onGoSettings={() => navigate("/agent")}
         />
       ) : null}
     </main>

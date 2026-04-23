@@ -9,8 +9,46 @@ const majorCardImageMap: Record<string, string> = {
   "major-1": "/cards/major/01-the-magician.png",
   "major-2": "/cards/major/02-the-high-priestess.png",
   "major-3": "/cards/major/03-the-empress.png",
-  "major-4": "/cards/major/04-the-emperor.png"
+  "major-4": "/cards/major/04-the-emperor.png",
+  "major-6": "/cards/major/06-the-lovers.png",
+  "major-7": "/cards/major/07-the-chariot.png",
+  "major-8": "/cards/major/08-strength.png",
+  "major-9": "/cards/major/09-the-hermit.png",
+  "major-10": "/cards/major/10-wheel-of-fortune.png",
+  "major-11": "/cards/major/11-justice.png",
+  "major-12": "/cards/major/12-the-hanged-man.png",
+  "major-13": "/cards/major/13-death.png.png",
+  "major-14": "/cards/major/14-temperance.png",
+  "major-15": "/cards/major/15-the-devil.png",
+  "major-16": "/cards/major/16-the-tower.png",
+  "major-17": "/cards/major/17-the-star.png",
+  "major-18": "/cards/major/18-the-moon.png.png",
+  "major-19": "/cards/major/19-the-sun.png",
+  "major-20": "/cards/major/20-judgement.png",
+  "major-21": "/cards/major/21-the-world.png"
 };
+
+const minorRankImageNames: Record<number, string> = {
+  1: "ace",
+  2: "two",
+  3: "three",
+  4: "four",
+  5: "five",
+  6: "six",
+  7: "seven",
+  8: "eight",
+  9: "nine",
+  10: "ten"
+};
+
+const courtImageNames: Record<number, string> = {
+  1: "page",
+  2: "knight",
+  3: "queen",
+  4: "king"
+};
+
+const suitsWithMaterial = new Set(["wands", "cups", "swords", "pentacles"]);
 
 export type DrawMode = "full" | "demo-existing";
 
@@ -106,7 +144,31 @@ export function drawThreeCards(mode: DrawMode = "full"): DrawnCard[] {
 }
 
 export function getCardImagePath(cardId: string): string | null {
-  return majorCardImageMap[cardId] || null;
+  if (majorCardImageMap[cardId]) {
+    return majorCardImageMap[cardId];
+  }
+
+  const numberedMatch = cardId.match(/^(wands|cups|swords|pentacles)-(\d+)$/);
+  if (numberedMatch) {
+    const [, suit, rankText] = numberedMatch;
+    const rank = Number(rankText);
+    const rankName = minorRankImageNames[rank];
+    if (suitsWithMaterial.has(suit) && rankName) {
+      const fileName = suit === "wands" && rank === 1 ? "wands-ace.png.png" : `${suit}-${rankName}.png`;
+      return `/cards/major/${fileName}`;
+    }
+  }
+
+  const courtMatch = cardId.match(/^(wands|cups|swords|pentacles)-court-(\d+)$/);
+  if (courtMatch) {
+    const [, suit, courtText] = courtMatch;
+    const courtName = courtImageNames[Number(courtText)];
+    if (suitsWithMaterial.has(suit) && courtName) {
+      return `/cards/major/${suit}-${courtName}.png`;
+    }
+  }
+
+  return null;
 }
 
 export function buildFreeReading(cards: DrawnCard[]): string {
