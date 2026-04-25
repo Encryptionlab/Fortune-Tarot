@@ -7,8 +7,6 @@ This folder has been normalized. Use the paths below as the primary entry.
 - `00-rules/`: documentation rules and standards / 文档规则与标准
 - `01-product/`: product and UX docs / 产品方案与交互文档
 - `02-engineering/`: technical implementation docs / 技术实现与对接文档
-- `03-planning/`: open questions and planning docs / 待确认问题与计划文档
-- `99-archive/`: archived historical rounds / 历史轮次归档文档
 
 ## Key Rule File / 规则文件
 - `00-rules/DOCS_RULES.md`
